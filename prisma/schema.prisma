@@ -1,0 +1,222 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CLIENT
+  PROVIDER
+  ADMIN
+}
+
+enum TransactionType {
+  EARN
+  REDEEM
+  ADJUST
+  WHEEL
+}
+
+enum RedemptionStatus {
+  PENDING
+  FULFILLED
+  CANCELLED
+}
+
+model User {
+  id        String     @id @default(cuid())
+  phone     String     @unique
+  name      String?
+  email     String?
+  avatarUrl String?
+  roles     UserRole[] @default([CLIENT])
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  ownedBusinesses       Business[]    @relation("BusinessOwner")
+  memberships           Membership[]
+  performedTransactions Transaction[] @relation("PerformedBy")
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model Business {
+  id                String   @id @default(cuid())
+  ownerId           String
+  name              String
+  slug              String   @unique
+  category          String
+  description       String?
+  logoUrl           String?
+  bannerUrl         String?
+  address           String?
+  phone             String?
+  currency          String   @default("SAR")
+  pointsPerCurrency Decimal  @default(1) @db.Decimal(10, 2)
+  visitTarget       Int      @default(0)
+  visitReward       String?
+  visitQrToken      String?
+  wheelEnabled      Boolean  @default(false)
+  wheelCost         Int      @default(0)
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  owner        User          @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  memberships  Membership[]
+  rewards      Reward[]
+  transactions Transaction[]
+  redemptions  Redemption[]
+  wheelPrizes  WheelPrize[]
+  wheelSpins   WheelSpin[]
+  stampClaims  StampClaim[]
+
+  @@index([ownerId])
+  @@index([category])
+}
+
+model Membership {
+  id             String   @id @default(cuid())
+  userId         String
+  businessId     String
+  memberCode     String   @unique
+  points         Int      @default(0)
+  lifetimePoints Int      @default(0)
+  visits         Int      @default(0)
+  visitsRedeemed Int      @default(0)
+  joinedAt       DateTime @default(now())
+  lastActivityAt DateTime @default(now())
+  lastVisitAt    DateTime?
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  redemptions  Redemption[]
+  wheelSpins   WheelSpin[]
+  stampClaims  StampClaim[]
+
+  @@unique([userId, businessId])
+  @@index([businessId])
+}
+
+model Reward {
+  id          String   @id @default(cuid())
+  businessId  String
+  title       String
+  description String?
+  pointsCost  Int
+  stock       Int?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  redemptions  Redemption[]
+  transactions Transaction[]
+  wheelPrizes  WheelPrize[]
+
+  @@index([businessId, active])
+}
+
+model Transaction {
+  id            String          @id @default(cuid())
+  membershipId  String
+  businessId    String
+  rewardId      String?
+  performedById String?
+  type          TransactionType
+  points        Int
+  balanceAfter  Int
+  note          String?
+  createdAt     DateTime        @default(now())
+
+  membership  Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  business    Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  reward      Reward?    @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  performedBy User?      @relation("PerformedBy", fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@index([membershipId, createdAt])
+  @@index([businessId, createdAt])
+}
+
+model Redemption {
+  id           String           @id @default(cuid())
+  membershipId String
+  businessId   String
+  rewardId     String
+  status       RedemptionStatus @default(PENDING)
+  pointsSpent  Int
+  createdAt    DateTime         @default(now())
+  fulfilledAt  DateTime?
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  reward     Reward     @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, status])
+  @@index([membershipId, createdAt])
+}
+
+model WheelPrize {
+  id         String   @id @default(cuid())
+  businessId String
+  label      String
+  points     Int      @default(0)
+  rewardId   String?
+  weight     Int      @default(1)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  reward   Reward?     @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  spins    WheelSpin[]
+
+  @@index([businessId, active])
+}
+
+model WheelSpin {
+  id           String   @id @default(cuid())
+  businessId   String
+  membershipId String
+  prizeId      String
+  label        String
+  points       Int      @default(0)
+  rewardId     String?
+  createdAt    DateTime @default(now())
+
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  prize      WheelPrize @relation(fields: [prizeId], references: [id], onDelete: Cascade)
+
+  @@index([membershipId, createdAt])
+  @@index([businessId, createdAt])
+}
+
+model StampClaim {
+  id           String           @id @default(cuid())
+  businessId   String
+  membershipId String
+  status       RedemptionStatus @default(PENDING)
+  createdAt    DateTime         @default(now())
+  fulfilledAt  DateTime?
+
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, status])
+  @@index([membershipId, createdAt])
+}

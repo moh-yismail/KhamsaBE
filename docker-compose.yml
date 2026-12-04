@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: khamsa-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: khamsa
+      POSTGRES_PASSWORD: khamsa
+      POSTGRES_DB: khamsa
+    ports:
+      - "5432:5432"
+    volumes:
+      - khamsa_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U khamsa -d khamsa"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgresql://khamsa:khamsa@db:5432/khamsa?schema=public
+      JWT_SECRET: change-me-khamsa-jwt-secret
+      QR_SECRET: change-me-khamsa-qr-secret
+      OTP_SECRET: change-me-khamsa-otp-secret
+      OTP_TTL_MINUTES: "5"
+      OTP_DEV_MODE: "true"
+      CORS_ORIGIN: "*"
+    ports:
+      - "4000:4000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  khamsa_pgdata:
